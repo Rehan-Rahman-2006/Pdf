@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import { getAuthSecret } from "./auth.ts";
 import type {
   AuthUser,
   ChatMessage,
@@ -136,6 +137,40 @@ export function checkRateLimit(
   return true;
 }
 
+function signPayload(payload: object): string {
+  const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+  const sig = crypto
+    .createHmac("sha256", getAuthSecret())
+    .update(`room-store:${encoded}`)
+    .digest("hex");
+  return `st1.${encoded}.${sig}`;
+}
+
+function verifySignedPayload<T>(token: string): T | null {
+  if (!token || !token.startsWith("st1.")) return null;
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  const [, encoded, sig] = parts;
+  if (!encoded || !sig) return null;
+
+  const expectedSig = crypto
+    .createHmac("sha256", getAuthSecret())
+    .update(`room-store:${encoded}`)
+    .digest("hex");
+
+  const a = Buffer.from(sig, "utf8");
+  const b = Buffer.from(expectedSig, "utf8");
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return null;
+  }
+
+  try {
+    return JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
 function issueSessionToken(
   roomId: string,
   participantId: string,
@@ -146,15 +181,20 @@ function issueSessionToken(
       sessions.delete(tok);
     }
   }
-  const sessionToken = crypto.randomBytes(32).toString("hex");
-  sessions.set(sessionToken, {
+  const record: SessionRecord = {
     roomId,
     participantId,
     userId: user.sub,
     userName: user.name,
     userPicture: user.picture,
     createdAt: Date.now(),
+  };
+  const sessionToken = signPayload({
+    kind: "meet-session",
+    ...record,
+    nonce: crypto.randomBytes(8).toString("hex"),
   });
+  sessions.set(sessionToken, record);
   return sessionToken;
 }
 
@@ -344,8 +384,28 @@ export function verifySessionToken(
   expectedParticipantId?: string
 ): SessionRecord | null {
   if (!sessionToken) return null;
-  const rec = sessions.get(sessionToken);
-  if (!rec) return null;
+  let rec: SessionRecord | undefined = sessions.get(sessionToken);
+
+  if (!rec) {
+    const verified = verifySignedPayload<SessionRecord & { kind?: string }>(sessionToken);
+    if (
+      !verified ||
+      verified.kind !== "meet-session" ||
+      typeof verified.createdAt !== "number" ||
+      Date.now() - verified.createdAt > 24 * 60 * 60 * 1000
+    ) {
+      return null;
+    }
+    rec = {
+      roomId: verified.roomId,
+      participantId: verified.participantId,
+      userId: verified.userId,
+      userName: verified.userName,
+      userPicture: verified.userPicture,
+      createdAt: verified.createdAt,
+    };
+  }
+
   if (rec.roomId !== roomId) return null;
   if (expectedParticipantId && rec.participantId !== expectedParticipantId) {
     return null;
@@ -375,9 +435,43 @@ export function registerRoomPdf(
   return true;
 }
 
-export function isPdfOwnedByRoom(docId: string, roomId: string): boolean {
+export function issuePdfOwnershipToken(docId: string, roomId: string): string {
+  return signPayload({
+    kind: "pdf-owner",
+    docId,
+    roomId,
+    createdAt: Date.now(),
+  });
+}
+
+export function isPdfOwnedByRoom(
+  docId: string,
+  roomId: string,
+  docToken?: string | null
+): boolean {
   const owner = pdfOwners.get(docId);
-  return Boolean(owner && owner.roomId === roomId);
+  if (owner) {
+    return owner.roomId === roomId;
+  }
+  if (docToken) {
+    const verified = verifySignedPayload<{
+      kind?: string;
+      docId?: string;
+      roomId?: string;
+      createdAt?: number;
+    }>(docToken);
+    if (
+      verified &&
+      verified.kind === "pdf-owner" &&
+      verified.docId === docId &&
+      verified.roomId === roomId &&
+      typeof verified.createdAt === "number" &&
+      Date.now() - verified.createdAt <= 24 * 60 * 60 * 1000
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function deletePdfFromDiskAndRegistry(room: RoomData, docId: string) {
@@ -609,7 +703,7 @@ export function applyRoomBroadcast(
   switch (msg.type) {
     case "pdf-opened": {
       const d = msg.doc as PdfDocumentMeta;
-      if (!d || !isValidId(d.docId) || !isPdfOwnedByRoom(d.docId, roomId)) {
+      if (!d || !isValidId(d.docId) || !isPdfOwnedByRoom(d.docId, roomId, d.docToken)) {
         return false;
       }
       const pageCount =
@@ -618,6 +712,7 @@ export function applyRoomBroadcast(
           : 1;
       const sanitizedDoc: PdfDocumentMeta = {
         docId: d.docId,
+        ...(typeof d.docToken === "string" ? { docToken: d.docToken } : {}),
         fileName: sanitizeFileName(String(d.fileName || "document.pdf")),
         pageCount,
         currentPage: 1,

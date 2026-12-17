@@ -795,34 +795,47 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
       setTransportMode("local-p2p");
       transportModeRef.current = "local-p2p";
 
-      const sseUrl = `/api/rooms/${encodeURIComponent(
-        roomId
-      )}/events?participantId=${encodeURIComponent(
-        activePid
-      )}&sessionToken=${encodeURIComponent(token)}&audio=${audioEnabledRef.current}&video=${videoEnabledRef.current}`;
+      const connectEventStream = () => {
+        const sseUrl = `/api/rooms/${encodeURIComponent(
+          roomId
+        )}/events?participantId=${encodeURIComponent(
+          activePid
+        )}&sessionToken=${encodeURIComponent(token)}&audio=${audioEnabledRef.current}&video=${videoEnabledRef.current}`;
 
-      const es = new EventSource(sseUrl);
-      eventSourceRef.current = es;
+        const prevEs = eventSourceRef.current;
+        const es = new EventSource(sseUrl);
+        eventSourceRef.current = es;
+        let intentionallyClosed = false;
 
-      es.onerror = () => {
-        if (es.readyState === EventSource.OPEN) {
-          fetch(`/api/rooms/${encodeURIComponent(roomId)}/sync`, {
-            headers: { "x-meet-session": token },
-          })
-            .then((r) => (r.ok ? r.json() : null))
-            .then((snap) => {
-              if (snap?.pdfState) setPdfState(snap.pdfState);
-              if (snap?.chat) setMessages(snap.chat);
-              if (snap?.pendingRequests) setPendingRequests(snap.pendingRequests);
-            })
-            .catch(() => {});
+        if (prevEs) {
+          prevEs.close();
         }
-      };
 
-      es.onmessage = async (event) => {
-        try {
-          const parsed = JSON.parse(event.data) as ServerSSEEvent;
-          if (parsed.kind === "init") {
+        es.onerror = () => {
+          if (intentionallyClosed) return;
+          if (es.readyState !== EventSource.CLOSED) {
+            fetch(`/api/rooms/${encodeURIComponent(roomId)}/sync`, {
+              headers: { "x-meet-session": token },
+            })
+              .then((r) => (r.ok ? r.json() : null))
+              .then((snap) => {
+                if (snap?.pdfState) setPdfState(snap.pdfState);
+                if (snap?.chat) setMessages(snap.chat);
+                if (snap?.pendingRequests) setPendingRequests(snap.pendingRequests);
+              })
+              .catch(() => {});
+          }
+        };
+
+        es.onmessage = async (event) => {
+          try {
+            const parsed = JSON.parse(event.data) as ServerSSEEvent;
+            if (parsed.kind === "reconnect") {
+              intentionallyClosed = true;
+              connectEventStream();
+              return;
+            }
+            if (parsed.kind === "init") {
             const nextPeers: Record<string, ParticipantState> = {};
             for (const p of parsed.peers) {
               if (p.id !== activePid) {
@@ -945,6 +958,9 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
           console.error("Failed to handle SSE message:", err);
         }
       };
+      };
+
+      connectEventStream();
 
       setJoined(true);
       setJoining(false);
@@ -977,10 +993,71 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
     }
   }, []);
 
+  // Pre-join mic/camera toggle handlers (sync tracks before updating state)
+  const handleTogglePrejoinAudio = async () => {
+    const next = !audioEnabled;
+    const liveAud = previewStream?.getAudioTracks().filter((t) => t.readyState === "live") ?? [];
+
+    if (next && liveAud.length === 0) {
+      try {
+        const fresh = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const track = fresh.getAudioTracks()[0];
+        if (track) {
+          const updated = previewStream
+            ? new MediaStream([...previewStream.getTracks().filter((t) => t.kind !== "audio"), track])
+            : new MediaStream([track]);
+          setPreviewStream(updated);
+          setAudioEnabled(true);
+          return;
+        }
+      } catch {
+        setMediaNotice("Microphone permission denied or no microphone detected.");
+        setAudioEnabled(false);
+        return;
+      }
+    }
+
+    liveAud.forEach((t) => {
+      t.enabled = next;
+    });
+    setAudioEnabled(next);
+  };
+
+  const handleTogglePrejoinVideo = async () => {
+    const next = !videoEnabled;
+    const liveVid = previewStream?.getVideoTracks().filter((t) => t.readyState === "live") ?? [];
+
+    if (next && liveVid.length === 0) {
+      try {
+        const fresh = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+        });
+        const track = fresh.getVideoTracks()[0];
+        if (track) {
+          const updated = previewStream
+            ? new MediaStream([...previewStream.getTracks().filter((t) => t.kind !== "video"), track])
+            : new MediaStream([track]);
+          setPreviewStream(updated);
+          setVideoEnabled(true);
+          return;
+        }
+      } catch {
+        setMediaNotice("Camera permission denied or no camera detected.");
+        setVideoEnabled(false);
+        return;
+      }
+    }
+
+    liveVid.forEach((t) => {
+      t.enabled = next;
+    });
+    setVideoEnabled(next);
+  };
+
   // Join / Ask to Join handler
   const handleJoin = async () => {
     if (!authUser) return;
-    const cleanName = authUser.name.trim() || "Guest";
+    const cleanName = displayName.trim() || authUser.name.trim() || "Guest";
     setDisplayName(cleanName);
     setHasLeftCall(false);
     setJoining(true);
@@ -1474,7 +1551,11 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
         return;
       }
 
-      const uploaded = (await res.json()) as { docId: string; fileName: string };
+      const uploaded = (await res.json()) as {
+        docId: string;
+        docToken?: string;
+        fileName: string;
+      };
 
       let pageCount = 1;
       try {
@@ -1485,6 +1566,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
           httpHeaders: {
             "x-meet-room": roomId,
             "x-meet-session": sessionTokenRef.current,
+            ...(uploaded.docToken ? { "x-meet-doc-token": uploaded.docToken } : {}),
           },
         }).promise;
         pageCount = loaded.numPages || 1;
@@ -1494,6 +1576,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
 
       const doc: PdfDocumentMeta = {
         docId: uploaded.docId,
+        ...(uploaded.docToken ? { docToken: uploaded.docToken } : {}),
         fileName: uploaded.fileName,
         pageCount,
         currentPage: 1,
@@ -1760,7 +1843,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
   if (!joined) {
     const localPreviewParticipant: ParticipantState = {
       id: participantId,
-      name: authUser.name || displayName,
+      name: displayName.trim() || authUser.name,
       isHost,
       isLocal: true,
       audioEnabled,
@@ -1814,7 +1897,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
 
                 <div className="absolute bottom-4 left-1/2 -translate-x-1/2 flex items-center gap-3 z-10">
                   <button
-                    onClick={() => setAudioEnabled((v) => !v)}
+                    onClick={handleTogglePrejoinAudio}
                     className={`w-12 h-12 rounded-full flex items-center justify-center border transition shadow-lg cursor-pointer ${
                       audioEnabled
                         ? "bg-[#202124]/80 hover:bg-[#3c4043] border-white/25 text-white"
@@ -1829,7 +1912,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
                     )}
                   </button>
                   <button
-                    onClick={() => setVideoEnabled((v) => !v)}
+                    onClick={handleTogglePrejoinVideo}
                     className={`w-12 h-12 rounded-full flex items-center justify-center border transition shadow-lg cursor-pointer ${
                       videoEnabled
                         ? "bg-[#202124]/80 hover:bg-[#3c4043] border-white/25 text-white"
@@ -1864,12 +1947,28 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
                 </p>
               </div>
 
-              <div className="w-full max-w-sm p-3.5 rounded-2xl bg-[#2b2d31] border border-white/10 text-left space-y-0.5">
-                <div className="text-[11px] text-gray-400">Signed in as</div>
-                <div className="text-sm font-medium text-white">
-                  {authUser.name}
+              <div className="w-full max-w-sm p-3.5 rounded-2xl bg-[#2b2d31] border border-white/10 text-left space-y-2">
+                <div>
+                  <div className="text-[11px] text-gray-400">Signed in as</div>
+                  <div className="text-xs text-gray-300 truncate">{authUser.email}</div>
                 </div>
-                <div className="text-xs text-gray-400">{authUser.email}</div>
+                <div>
+                  <label
+                    htmlFor="prejoin-display-name"
+                    className="block text-[11px] text-gray-400 mb-1"
+                  >
+                    Display name
+                  </label>
+                  <input
+                    id="prejoin-display-name"
+                    type="text"
+                    maxLength={64}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder={authUser.name}
+                    className="w-full px-3 py-1.5 rounded-lg bg-[#1d1e22] border border-white/15 text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#8ab4f8]"
+                  />
+                </div>
               </div>
 
               {joinError && <p className="text-sm text-red-400">{joinError}</p>}
@@ -2114,7 +2213,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
           <div
             role="status"
             aria-live="polite"
-            className="absolute bottom-4 right-4 max-w-sm px-4 py-2.5 rounded-xl bg-[#292b2f]/95 border border-white/15 text-xs text-gray-100 shadow-2xl z-40"
+            className="absolute top-3 left-1/2 -translate-x-1/2 sm:top-auto sm:left-auto sm:translate-x-0 sm:bottom-4 sm:right-4 max-w-[90vw] sm:max-w-sm px-4 py-2 rounded-xl bg-[#292b2f]/95 border border-white/15 text-xs text-gray-100 shadow-2xl z-40"
           >
             {uiToast}
           </div>

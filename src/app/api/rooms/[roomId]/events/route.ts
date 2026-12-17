@@ -8,6 +8,7 @@ import {
 import type { ParticipantState, ServerSSEEvent } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 export async function GET(
   request: NextRequest,
@@ -31,10 +32,23 @@ export async function GET(
 
   const encoder = new TextEncoder();
   let heartbeat: ReturnType<typeof setInterval> | null = null;
+  let recycleTimer: ReturnType<typeof setTimeout> | null = null;
+  let closed = false;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    if (heartbeat) clearInterval(heartbeat);
+    if (recycleTimer) clearTimeout(recycleTimer);
+    unsubscribeFromRoom(roomId, participantId);
+  };
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
+      controller.enqueue(encoder.encode("retry: 1500\n\n"));
+
       const send = (event: ServerSSEEvent) => {
+        if (closed) return;
         const line = `data: ${JSON.stringify(event)}\n\n`;
         controller.enqueue(encoder.encode(line));
       };
@@ -53,16 +67,34 @@ export async function GET(
       subscribeToRoom(roomId, participant, session.userId, send);
 
       heartbeat = setInterval(() => {
+        if (closed) return;
         try {
           controller.enqueue(encoder.encode(": keepalive\n\n"));
         } catch {
-          if (heartbeat) clearInterval(heartbeat);
+          cleanup();
         }
       }, 15000);
 
+      // Recycle cleanly before Vercel 60s function timeout so clients do not hit ERR_CONNECTION_RESET
+      if (process.env.VERCEL === "1") {
+        recycleTimer = setTimeout(() => {
+          if (closed) return;
+          try {
+            send({ kind: "reconnect" });
+          } catch {
+            // Stream already closed
+          }
+          cleanup();
+          try {
+            controller.close();
+          } catch {
+            // Stream already closed
+          }
+        }, 45_000);
+      }
+
       request.signal.addEventListener("abort", () => {
-        if (heartbeat) clearInterval(heartbeat);
-        unsubscribeFromRoom(roomId, participantId);
+        cleanup();
         try {
           controller.close();
         } catch {
@@ -71,8 +103,7 @@ export async function GET(
       });
     },
     cancel() {
-      if (heartbeat) clearInterval(heartbeat);
-      unsubscribeFromRoom(roomId, participantId);
+      cleanup();
     },
   });
 

@@ -16,7 +16,7 @@ const globalAuth = globalThis as unknown as {
   __meetAuthSecret?: string;
 };
 
-function getAuthSecret(): string {
+export function getAuthSecret(): string {
   const envSecret = process.env.AUTH_SECRET?.trim();
   if (envSecret && envSecret.length >= 16) {
     return envSecret;

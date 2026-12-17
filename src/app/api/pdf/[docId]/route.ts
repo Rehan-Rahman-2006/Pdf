@@ -19,6 +19,10 @@ export async function GET(
       "";
     const sessionToken =
       request.headers.get("x-meet-session")?.trim() || "";
+    const docToken =
+      request.headers.get("x-meet-doc-token")?.trim() ||
+      request.nextUrl.searchParams.get("docToken")?.trim() ||
+      "";
 
     if (!sessionToken) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -32,7 +36,7 @@ export async function GET(
     }
 
     const session = verifySessionToken(sessionToken, roomId);
-    if (!session || !isPdfOwnedByRoom(docId, roomId)) {
+    if (!session || !isPdfOwnedByRoom(docId, roomId, docToken)) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 

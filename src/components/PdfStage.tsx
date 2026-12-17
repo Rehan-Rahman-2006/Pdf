@@ -203,6 +203,7 @@ export default function PdfStage({
           httpHeaders: {
             "x-meet-room": roomId,
             "x-meet-session": sessionToken,
+            ...(doc.docToken ? { "x-meet-doc-token": doc.docToken } : {}),
           },
         });
         const loaded = await loadingTask.promise;
@@ -221,7 +222,7 @@ export default function PdfStage({
     return () => {
       cancelled = true;
     };
-  }, [doc.docId, roomId, sessionToken]);
+  }, [doc.docId, doc.docToken, roomId, sessionToken]);
 
   // Render the active page onto the background PDF canvas
   const renderPage = useCallback(async () => {
@@ -498,7 +499,8 @@ export default function PdfStage({
         doc.fileName,
         strokes,
         roomId,
-        sessionToken
+        sessionToken,
+        doc.docToken
       );
     } catch (err) {
       console.error("Export failed:", err);

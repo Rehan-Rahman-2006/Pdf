@@ -39,9 +39,7 @@ function getInitials(name: string) {
 
 function checkStreamHasLiveVideo(stream: MediaStream | null): boolean {
   if (!stream) return false;
-  return stream
-    .getVideoTracks()
-    .some((t) => t.readyState === "live" && t.enabled);
+  return stream.getVideoTracks().some((t) => t.readyState === "live");
 }
 
 export default function VideoTile({

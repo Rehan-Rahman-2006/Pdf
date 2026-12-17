@@ -315,7 +315,7 @@ export default function SidePanels({
             <p className="text-xs text-gray-400 leading-relaxed">
               {transportMode === "livekit"
                 ? "Connected via LiveKit SFU with DataChannel sync for real-time PDF annotations."
-                : "Running in Local P2P WebRTC mode. To connect people across different networks over the internet, host this app over HTTPS and configure LiveKit SFU in .env.local."}
+                : "Running in Peer-to-Peer WebRTC mode. Configure LiveKit SFU environment variables (LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET) for large or restrictive-NAT calls across different networks."}
             </p>
           </div>
         </div>

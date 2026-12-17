@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   checkRateLimit,
   getPdfFilePath,
+  issuePdfOwnershipToken,
   isValidId,
   registerRoomPdf,
   sanitizeFileName,
@@ -97,9 +98,11 @@ export async function POST(request: NextRequest) {
 
     await fs.writeFile(filePath, buffer);
     const safeName = sanitizeFileName(file.name);
+    const docToken = issuePdfOwnershipToken(docId, roomId);
 
     return NextResponse.json({
       docId,
+      docToken,
       fileName: safeName,
       size: file.size,
     });

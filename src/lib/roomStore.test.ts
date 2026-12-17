@@ -17,6 +17,7 @@ import {
   getRoomSnapshot,
   handleRoomSignal,
   isPdfOwnedByRoom,
+  issuePdfOwnershipToken,
   isValidHexColor,
   isValidId,
   registerRoomPdf,
@@ -346,4 +347,32 @@ test("checkRateLimit blocks requests over threshold", () => {
   assert.equal(checkRateLimit(key, 2, 60_000), true);
   assert.equal(checkRateLimit(key, 2, 60_000), true);
   assert.equal(checkRateLimit(key, 2, 60_000), false);
+});
+
+test("signed sessionToken and docToken validate cross-instance without local Map state", () => {
+  const roomId = "stateless-room-501";
+  const entry = requestRoomEntry(roomId, "pid-stateless", hostUser);
+  assert.equal(entry.status, "admitted");
+  if (entry.status !== "admitted") return;
+
+  assert.ok(entry.sessionToken.startsWith("st1."));
+  // Simulate second serverless lambda with empty local sessions Map
+  const globalStore = globalThis as unknown as {
+    __meetSessions?: Map<string, unknown>;
+    __meetPdfOwners?: Map<string, unknown>;
+  };
+  globalStore.__meetSessions?.clear();
+
+  const verified = verifySessionToken(entry.sessionToken, roomId, "pid-stateless");
+  assert.ok(verified);
+  assert.equal(verified.userId, hostUser.sub);
+  assert.equal(verifySessionToken(entry.sessionToken, "wrong-room", "pid-stateless"), null);
+  assert.equal(verifySessionToken(entry.sessionToken, roomId, "wrong-pid"), null);
+  assert.equal(verifySessionToken(entry.sessionToken.slice(0, -4) + "0000", roomId), null);
+
+  const docToken = issuePdfOwnershipToken("doc-stateless-1", roomId);
+  globalStore.__meetPdfOwners?.clear();
+  assert.equal(isPdfOwnedByRoom("doc-stateless-1", roomId, docToken), true);
+  assert.equal(isPdfOwnedByRoom("doc-stateless-1", "other-room", docToken), false);
+  assert.equal(isPdfOwnedByRoom("doc-stateless-1", roomId), false);
 });

@@ -151,8 +151,8 @@ export default function GoogleAuthGate({
                   Create an <strong>OAuth 2.0 Web Client ID</strong> in Google Cloud Console.
                 </li>
                 <li>
-                  Add redirect URI:{" "}
-                  <code className="text-[#8ab4f8] bg-white/5 px-1.5 py-0.5 rounded border border-white/10 break-all">
+                  Add redirect URI:
+                  <code className="block mt-1 text-[#8ab4f8] bg-white/5 px-2 py-1 rounded border border-white/10 overflow-x-auto whitespace-nowrap">
                     {callbackOrigin}/api/auth/google/callback
                   </code>
                 </li>

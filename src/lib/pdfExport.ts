@@ -23,12 +23,14 @@ export async function exportAnnotatedPdf(
   fileName: string,
   strokes: PdfStroke[],
   roomId: string,
-  sessionToken: string
+  sessionToken: string,
+  docToken?: string
 ) {
   const response = await fetch(`/api/pdf/${encodeURIComponent(docId)}`, {
     headers: {
       "x-meet-room": roomId,
       "x-meet-session": sessionToken,
+      ...(docToken ? { "x-meet-doc-token": docToken } : {}),
     },
   });
   if (!response.ok) {

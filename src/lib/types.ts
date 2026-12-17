@@ -37,6 +37,7 @@ export interface PdfStroke {
 
 export interface PdfDocumentMeta {
   docId: string;
+  docToken?: string;
   fileName: string;
   pageCount: number;
   currentPage: number;
@@ -146,4 +147,5 @@ export type ServerSSEEvent =
   | { kind: "signal"; payload: P2PSignalMessage }
   | { kind: "broadcast"; payload: RoomBroadcastMessage }
   | { kind: "join-request"; request: JoinRequest }
-  | { kind: "join-request-resolved"; participantId: string };
+  | { kind: "join-request-resolved"; participantId: string }
+  | { kind: "reconnect" };
