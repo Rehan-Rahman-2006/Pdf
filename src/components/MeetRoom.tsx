@@ -21,6 +21,7 @@ import GoogleAuthGate from "./GoogleAuthGate";
 import PdfStage from "./PdfStage";
 import SidePanels, { type SidePanelTab } from "./SidePanels";
 import VideoTile from "./VideoTile";
+import { setCachedPdfBytes } from "@/lib/pdfCache";
 import type {
   AuthUser,
   CaptionLine,
@@ -1534,41 +1535,97 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
   const handleSelectPdfFile = async (file: File) => {
     try {
       setIsUploadingPdf(true);
-      const formData = new FormData();
-      formData.append("file", file);
+      const MAX_BYTES = 50 * 1024 * 1024;
+      const CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks stay safely below Vercel 4.5 MB limit
 
-      const res = await fetch("/api/pdf", {
-        method: "POST",
-        headers: {
-          "x-meet-room": roomId,
-          "x-meet-session": sessionTokenRef.current,
-        },
-        body: formData,
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        alert(err.error || "Failed to upload PDF");
+      if (file.size <= 0 || file.size > MAX_BYTES) {
+        showToast("PDF must be between 1 byte and 50 MB.");
         return;
       }
 
-      const uploaded = (await res.json()) as {
+      const rawBytes = new Uint8Array(await file.arrayBuffer());
+      const header = String.fromCharCode(...rawBytes.subarray(0, 4));
+      if (header !== "%PDF") {
+        showToast("Selected file is not a valid PDF document.");
+        return;
+      }
+
+      let uploaded: {
         docId: string;
         docToken?: string;
         fileName: string;
-      };
+      } | null = null;
+
+      if (rawBytes.byteLength <= 3 * 1024 * 1024) {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const res = await fetch("/api/pdf", {
+          method: "POST",
+          headers: {
+            "x-meet-room": roomId,
+            "x-meet-session": sessionTokenRef.current,
+          },
+          body: formData,
+        });
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          showToast(err.error || `Failed to upload PDF (${res.status}).`);
+          return;
+        }
+        uploaded = (await res.json()) as {
+          docId: string;
+          docToken?: string;
+          fileName: string;
+        };
+      } else {
+        const uploadId = crypto.randomUUID();
+        const totalChunks = Math.ceil(rawBytes.byteLength / CHUNK_BYTES);
+        for (let i = 0; i < totalChunks; i++) {
+          const slice = rawBytes.subarray(
+            i * CHUNK_BYTES,
+            Math.min((i + 1) * CHUNK_BYTES, rawBytes.byteLength)
+          );
+          const chunkRes = await fetch("/api/pdf", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/octet-stream",
+              "x-meet-room": roomId,
+              "x-meet-session": sessionTokenRef.current,
+              "x-upload-id": uploadId,
+              "x-chunk-index": String(i),
+              "x-total-chunks": String(totalChunks),
+              "x-file-name": encodeURIComponent(file.name),
+            },
+            body: slice,
+          });
+          if (!chunkRes.ok) {
+            const err = await chunkRes.json().catch(() => ({}));
+            showToast(err.error || `PDF chunk upload failed (${chunkRes.status}).`);
+            return;
+          }
+          if (i === totalChunks - 1) {
+            uploaded = (await chunkRes.json()) as {
+              docId: string;
+              docToken?: string;
+              fileName: string;
+            };
+          }
+        }
+      }
+
+      if (!uploaded?.docId) {
+        showToast("PDF upload did not return a document ID.");
+        return;
+      }
+
+      setCachedPdfBytes(uploaded.docId, rawBytes);
 
       let pageCount = 1;
       try {
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
-        const loaded = await pdfjs.getDocument({
-          url: `/api/pdf/${encodeURIComponent(uploaded.docId)}`,
-          httpHeaders: {
-            "x-meet-room": roomId,
-            "x-meet-session": sessionTokenRef.current,
-            ...(uploaded.docToken ? { "x-meet-doc-token": uploaded.docToken } : {}),
-          },
-        }).promise;
+        const loaded = await pdfjs.getDocument({ data: rawBytes.slice() }).promise;
         pageCount = loaded.numPages || 1;
       } catch {
         pageCount = 1;
@@ -1590,7 +1647,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
       await sendBroadcast(msg);
     } catch (err) {
       console.error("PDF upload error:", err);
-      alert("Could not upload PDF.");
+      showToast("Could not upload PDF.");
     } finally {
       setIsUploadingPdf(false);
     }

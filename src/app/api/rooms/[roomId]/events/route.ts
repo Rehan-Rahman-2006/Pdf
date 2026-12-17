@@ -73,9 +73,9 @@ export async function GET(
         } catch {
           cleanup();
         }
-      }, 15000);
+      }, 10_000);
 
-      // Recycle cleanly before Vercel 60s function timeout so clients do not hit ERR_CONNECTION_RESET
+      // Recycle cleanly before Vercel timeout/idle reset so clients do not hit ERR_CONNECTION_RESET
       if (process.env.VERCEL === "1") {
         recycleTimer = setTimeout(() => {
           if (closed) return;
@@ -90,7 +90,7 @@ export async function GET(
           } catch {
             // Stream already closed
           }
-        }, 45_000);
+        }, 25_000);
       }
 
       request.signal.addEventListener("abort", () => {

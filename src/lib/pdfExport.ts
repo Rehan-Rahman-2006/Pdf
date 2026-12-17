@@ -1,4 +1,5 @@
 import { PDFDocument, rgb, LineCapStyle } from "pdf-lib";
+import { getCachedPdfBytes, setCachedPdfBytes } from "./pdfCache";
 import type { PdfStroke } from "./types";
 
 function hexToRgb(hex: string) {
@@ -26,18 +27,27 @@ export async function exportAnnotatedPdf(
   sessionToken: string,
   docToken?: string
 ) {
-  const response = await fetch(`/api/pdf/${encodeURIComponent(docId)}`, {
-    headers: {
-      "x-meet-room": roomId,
-      "x-meet-session": sessionToken,
-      ...(docToken ? { "x-meet-doc-token": docToken } : {}),
-    },
-  });
-  if (!response.ok) {
-    throw new Error("Failed to fetch original PDF for export");
+  let originalBytes: ArrayBuffer;
+  const cached = getCachedPdfBytes(docId);
+  if (cached) {
+    originalBytes = cached.buffer.slice(
+      cached.byteOffset,
+      cached.byteOffset + cached.byteLength
+    ) as ArrayBuffer;
+  } else {
+    const response = await fetch(`/api/pdf/${encodeURIComponent(docId)}`, {
+      headers: {
+        "x-meet-room": roomId,
+        "x-meet-session": sessionToken,
+        ...(docToken ? { "x-meet-doc-token": docToken } : {}),
+      },
+    });
+    if (!response.ok) {
+      throw new Error("Failed to fetch original PDF for export");
+    }
+    originalBytes = await response.arrayBuffer();
+    setCachedPdfBytes(docId, new Uint8Array(originalBytes));
   }
-
-  const originalBytes = await response.arrayBuffer();
   const pdfDoc = await PDFDocument.load(originalBytes);
   const pages = pdfDoc.getPages();
 

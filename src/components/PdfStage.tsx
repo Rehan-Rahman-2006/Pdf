@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import { exportAnnotatedPdf } from "@/lib/pdfExport";
+import { getCachedPdfBytes } from "@/lib/pdfCache";
 import type {
   AnnotationTool,
   NormalizedPoint,
@@ -198,14 +199,17 @@ export default function PdfStage({
         const pdfjs = await import("pdfjs-dist");
         pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.mjs";
 
-        const loadingTask = pdfjs.getDocument({
-          url: `/api/pdf/${encodeURIComponent(doc.docId)}`,
-          httpHeaders: {
-            "x-meet-room": roomId,
-            "x-meet-session": sessionToken,
-            ...(doc.docToken ? { "x-meet-doc-token": doc.docToken } : {}),
-          },
-        });
+        const cached = getCachedPdfBytes(doc.docId);
+        const loadingTask = cached
+          ? pdfjs.getDocument({ data: cached })
+          : pdfjs.getDocument({
+              url: `/api/pdf/${encodeURIComponent(doc.docId)}`,
+              httpHeaders: {
+                "x-meet-room": roomId,
+                "x-meet-session": sessionToken,
+                ...(doc.docToken ? { "x-meet-doc-token": doc.docToken } : {}),
+              },
+            });
         const loaded = await loadingTask.promise;
         if (cancelled) return;
         pdfDocRef.current = loaded;
