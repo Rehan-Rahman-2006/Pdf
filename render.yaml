@@ -3,19 +3,13 @@ services:
     name: meet-pdf-collab
     runtime: node
     plan: free
-    buildCommand: npm install && npm run build && cp -r public .next/standalone/public && cp -r .next/static .next/standalone/.next/static
-    startCommand: HOSTNAME=0.0.0.0 node .next/standalone/server.js
+    buildCommand: npm ci --include=dev && npm run build && rm -rf .next/standalone/public .next/standalone/.next/static && cp -r public .next/standalone/public && cp -r .next/static .next/standalone/.next/static
+    startCommand: NODE_ENV=production HOSTNAME=0.0.0.0 node .next/standalone/server.js
     healthCheckPath: /api/health
     envVars:
-      - key: NODE_ENV
-        value: production
       - key: NODE_OPTIONS
         value: --max-old-space-size=384
       - key: AUTH_SECRET
         generateValue: true
       - key: ALLOW_LOCAL_DEV_LOGIN
         value: "true"
-      - key: GOOGLE_CLIENT_ID
-        sync: false
-      - key: GOOGLE_CLIENT_SECRET
-        sync: false
