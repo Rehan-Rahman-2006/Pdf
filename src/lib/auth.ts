@@ -41,9 +41,15 @@ function getAuthSecret(): string {
     globalAuth.__meetAuthSecret = generated;
     return generated;
   } catch {
-    const ephemeral = crypto.randomBytes(32).toString("hex");
-    globalAuth.__meetAuthSecret = ephemeral;
-    return ephemeral;
+    const cloudSeed =
+      process.env.VERCEL_PROJECT_PRODUCTION_URL ||
+      process.env.VERCEL_GIT_REPO_ID ||
+      process.env.RENDER_SERVICE_ID;
+    const derived = cloudSeed
+      ? crypto.createHash("sha256").update(`meet-pdf-collab:${cloudSeed}`).digest("hex")
+      : crypto.randomBytes(32).toString("hex");
+    globalAuth.__meetAuthSecret = derived;
+    return derived;
   }
 }
 
@@ -56,6 +62,7 @@ export function isGoogleOAuthConfigured(): boolean {
 
 export function isLocalDevLoginAllowed(request?: NextRequest): boolean {
   if (isGoogleOAuthConfigured()) return false;
+  if (process.env.ALLOW_LOCAL_DEV_LOGIN === "false") return false;
   if (process.env.ALLOW_LOCAL_DEV_LOGIN === "true") return true;
   if (!request) return false;
   const rawHost = (
@@ -68,11 +75,20 @@ export function isLocalDevLoginAllowed(request?: NextRequest): boolean {
   const hostname = rawHost.startsWith("[")
     ? rawHost.slice(0, rawHost.indexOf("]") + 1)
     : rawHost.split(":")[0];
-  return (
+  if (
     hostname === "localhost" ||
     hostname === "127.0.0.1" ||
     hostname === "[::1]"
-  );
+  ) {
+    return true;
+  }
+  if (process.env.VERCEL === "1" && hostname.endsWith(".vercel.app")) {
+    return true;
+  }
+  if (process.env.RENDER === "true" && hostname.endsWith(".onrender.com")) {
+    return true;
+  }
+  return false;
 }
 
 export function signAuthUser(user: AuthUser): string {

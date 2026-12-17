@@ -62,12 +62,12 @@ export default function GoogleAuthGate({
     typeof window !== "undefined" ? window.location.origin : "http://localhost:3000";
 
   return (
-    <div className="w-full max-w-md bg-white text-[#1f2937] border border-gray-200 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
+    <div className="w-full max-w-md bg-[#1b1c20] text-white border border-white/10 rounded-2xl p-6 sm:p-8 shadow-2xl space-y-5">
       {onBack && (
         <button
           type="button"
           onClick={onBack}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-500 hover:text-gray-900 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-400 hover:text-white transition cursor-pointer"
         >
           <ArrowLeft className="w-4 h-4" />
           <span>Back to home</span>
@@ -75,13 +75,13 @@ export default function GoogleAuthGate({
       )}
 
       <div className="text-center space-y-1">
-        <h2 className="text-lg font-medium text-[#111827]">
+        <h2 className="text-lg font-medium text-white">
           Log in to join or start a meeting.
         </h2>
       </div>
 
       {authError && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+        <div className="p-3 rounded-lg bg-red-500/15 border border-red-500/30 text-xs text-red-200">
           {authError === "google_not_configured"
             ? "Google OAuth credentials are not configured yet on this server."
             : "Google sign-in could not be completed. Please try again."}
@@ -99,15 +99,15 @@ export default function GoogleAuthGate({
             }}
             aria-label="Email address or name"
             placeholder="name@gmail.com"
-            className="w-full px-3.5 py-2.5 rounded-md bg-[#eef0f3] border border-gray-200 text-sm text-[#111827] placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-[#2f3136]/30 focus:bg-white transition"
+            className="w-full px-3.5 py-2.5 rounded-lg bg-[#28292e] border border-white/15 text-sm text-white placeholder-gray-400 focus:outline-none focus:border-[#8ab4f8] focus:ring-2 focus:ring-[#8ab4f8]/25 transition"
           />
 
-          {errorMsg && <p className="text-xs text-red-600">{errorMsg}</p>}
+          {errorMsg && <p className="text-xs text-red-400">{errorMsg}</p>}
 
           <button
             type="submit"
             disabled={submitting}
-            className="w-full py-2.5 px-4 rounded-md bg-[#2f3136] hover:bg-[#1f2124] text-white text-sm font-medium shadow-sm transition cursor-pointer disabled:opacity-50"
+            className="w-full py-2.5 px-4 rounded-lg bg-[#1a73e8] hover:bg-[#1b66c9] text-white text-sm font-medium shadow-md shadow-[#1a73e8]/20 transition cursor-pointer disabled:opacity-50"
           >
             {submitting ? "Signing in..." : "Sign in"}
           </button>
@@ -116,16 +116,16 @@ export default function GoogleAuthGate({
 
       {devLoginAllowed && (
         <div className="flex items-center gap-3 text-xs text-gray-500">
-          <div className="h-px flex-1 bg-gray-200" />
+          <div className="h-px flex-1 bg-white/10" />
           <span>OR</span>
-          <div className="h-px flex-1 bg-gray-200" />
+          <div className="h-px flex-1 bg-white/10" />
         </div>
       )}
 
       {googleConfigured ? (
         <a
           href={`/api/auth/google?next=${encodeURIComponent(nextPath)}`}
-          className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-md bg-white hover:bg-gray-50 border border-gray-300 text-[#1f2937] font-medium text-sm shadow-xs transition"
+          className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-lg bg-[#26282d] hover:bg-[#303339] border border-white/15 text-white font-medium text-sm shadow-sm transition"
         >
           <GoogleMark />
           <span>Sign in with Google</span>
@@ -135,31 +135,31 @@ export default function GoogleAuthGate({
           <button
             type="button"
             onClick={() => setShowSetupGuide((v) => !v)}
-            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-md bg-white hover:bg-gray-50 border border-gray-300 text-[#1f2937] font-medium text-sm shadow-xs transition cursor-pointer"
+            className="w-full flex items-center justify-center gap-3 px-4 py-2.5 rounded-lg bg-[#26282d] hover:bg-[#303339] border border-white/15 text-white font-medium text-sm shadow-sm transition cursor-pointer"
           >
             <GoogleMark />
             <span>Sign in with Google</span>
           </button>
 
           {showSetupGuide && (
-            <div className="p-3.5 rounded-xl bg-gray-50 border border-gray-200 text-xs text-gray-600 leading-relaxed space-y-1.5">
-              <p className="font-medium text-gray-800">
-                Add Google OAuth credentials to enable real Google Sign-In:
+            <div className="p-3.5 rounded-xl bg-[#131417] border border-white/10 text-xs text-gray-300 leading-relaxed space-y-1.5">
+              <p className="font-medium text-white">
+                Add Google OAuth credentials to enable one-tap Google Sign-In:
               </p>
-              <ol className="list-decimal list-inside space-y-1">
+              <ol className="list-decimal list-inside space-y-1 text-gray-400">
                 <li>
                   Create an <strong>OAuth 2.0 Web Client ID</strong> in Google Cloud Console.
                 </li>
                 <li>
                   Add redirect URI:{" "}
-                  <code className="text-[#1a73e8] bg-white px-1 py-0.5 rounded border border-gray-200 break-all">
+                  <code className="text-[#8ab4f8] bg-white/5 px-1.5 py-0.5 rounded border border-white/10 break-all">
                     {callbackOrigin}/api/auth/google/callback
                   </code>
                 </li>
                 <li>
-                  Set <code className="text-gray-900">GOOGLE_CLIENT_ID</code> &amp;{" "}
-                  <code className="text-gray-900">GOOGLE_CLIENT_SECRET</code> in your host
-                  environment variables and redeploy.
+                  Set <code className="text-gray-200">GOOGLE_CLIENT_ID</code> &amp;{" "}
+                  <code className="text-gray-200">GOOGLE_CLIENT_SECRET</code> in Vercel
+                  Environment Variables and redeploy.
                 </li>
               </ol>
             </div>
@@ -167,8 +167,8 @@ export default function GoogleAuthGate({
         </div>
       )}
 
-      <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-500 pt-1">
-        <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+      <div className="flex items-center justify-center gap-1.5 text-[11px] text-gray-400 pt-1">
+        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
         <span>Only the meeting creator can admit participants into a call.</span>
       </div>
     </div>

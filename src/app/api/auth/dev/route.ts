@@ -44,6 +44,7 @@ export async function POST(request: NextRequest) {
     resp.cookies.set(AUTH_COOKIE_NAME, signed, {
       httpOnly: true,
       sameSite: "lax",
+      secure: request.nextUrl.protocol === "https:",
       path: "/",
       maxAge: 7 * 24 * 60 * 60,
     });

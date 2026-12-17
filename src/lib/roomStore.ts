@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import type {
@@ -72,7 +73,11 @@ globalStore.__meetPdfOwners = pdfOwners;
 const rateLimits = globalStore.__meetRateLimits ?? new Map<string, RateBucket>();
 globalStore.__meetRateLimits = rateLimits;
 
-const PDF_STORAGE_DIR = path.join(process.cwd(), ".data", "pdfs");
+const DEFAULT_PDF_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "meet-pdf-data", "pdfs")
+  : path.join(process.cwd(), ".data", "pdfs");
+
+let resolvedPdfDir = DEFAULT_PDF_DIR;
 
 export const MAX_STROKES_PER_DOC = 5000;
 export const MAX_POINTS_PER_STROKE = 2000;
@@ -81,8 +86,15 @@ export const MAX_PDFS_PER_ROOM = 20;
 const ROOM_EVICTION_MS = 5 * 60 * 1000;
 
 export function ensurePdfStorageDir() {
-  if (!fs.existsSync(PDF_STORAGE_DIR)) {
-    fs.mkdirSync(PDF_STORAGE_DIR, { recursive: true });
+  try {
+    if (!fs.existsSync(resolvedPdfDir)) {
+      fs.mkdirSync(resolvedPdfDir, { recursive: true });
+    }
+  } catch {
+    resolvedPdfDir = path.join(os.tmpdir(), "meet-pdf-data", "pdfs");
+    if (!fs.existsSync(resolvedPdfDir)) {
+      fs.mkdirSync(resolvedPdfDir, { recursive: true });
+    }
   }
 }
 
@@ -103,7 +115,7 @@ export function sanitizeFileName(name: string): string {
 export function getPdfFilePath(docId: string): string | null {
   if (!isValidId(docId)) return null;
   ensurePdfStorageDir();
-  return path.join(PDF_STORAGE_DIR, `${docId}.pdf`);
+  return path.join(resolvedPdfDir, `${docId}.pdf`);
 }
 
 export function checkRateLimit(
