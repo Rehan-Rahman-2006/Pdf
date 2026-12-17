@@ -13,7 +13,7 @@ import {
 
 const MAX_PDF_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_CHUNK_BYTES = 4 * 1024 * 1024; // Safe under Vercel 4.5 MB limit
-const MAX_CHUNKS = 32;
+const MAX_CHUNKS = 64;
 
 export async function POST(request: NextRequest) {
   try {

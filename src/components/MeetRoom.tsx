@@ -1536,7 +1536,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
     try {
       setIsUploadingPdf(true);
       const MAX_BYTES = 50 * 1024 * 1024;
-      const CHUNK_BYTES = 2 * 1024 * 1024; // 2 MB chunks stay safely below Vercel 4.5 MB limit
+      const CHUNK_BYTES = 1024 * 1024; // 1 MB chunks stay fast and reliable under Vercel 4.5 MB limit
 
       if (file.size <= 0 || file.size > MAX_BYTES) {
         showToast("PDF must be between 1 byte and 50 MB.");
@@ -1556,7 +1556,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
         fileName: string;
       } | null = null;
 
-      if (rawBytes.byteLength <= 3 * 1024 * 1024) {
+      if (rawBytes.byteLength <= 2.5 * 1024 * 1024) {
         const formData = new FormData();
         formData.append("file", file);
 
@@ -1586,7 +1586,7 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
             i * CHUNK_BYTES,
             Math.min((i + 1) * CHUNK_BYTES, rawBytes.byteLength)
           );
-          const chunkRes = await fetch("/api/pdf", {
+          let chunkRes = await fetch("/api/pdf", {
             method: "POST",
             headers: {
               "Content-Type": "application/octet-stream",
@@ -1599,6 +1599,21 @@ export default function MeetRoom({ roomId }: MeetRoomProps) {
             },
             body: slice,
           });
+          if (chunkRes.status >= 500) {
+            chunkRes = await fetch("/api/pdf", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/octet-stream",
+                "x-meet-room": roomId,
+                "x-meet-session": sessionTokenRef.current,
+                "x-upload-id": uploadId,
+                "x-chunk-index": String(i),
+                "x-total-chunks": String(totalChunks),
+                "x-file-name": encodeURIComponent(file.name),
+              },
+              body: slice,
+            });
+          }
           if (!chunkRes.ok) {
             const err = await chunkRes.json().catch(() => ({}));
             showToast(err.error || `PDF chunk upload failed (${chunkRes.status}).`);
