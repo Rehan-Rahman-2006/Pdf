@@ -19,8 +19,14 @@ export async function POST(request: NextRequest) {
 
   try {
     const body = (await request.json()) as { name?: string; email?: string };
-    const cleanName = (body.name ?? "Local Tester").trim().slice(0, 64) || "Local Tester";
     const cleanEmail = (body.email ?? "").trim().slice(0, 120);
+    const derivedFromEmail = cleanEmail.includes("@")
+      ? cleanEmail.split("@")[0].trim()
+      : "";
+    const cleanName =
+      (body.name ?? "").trim().slice(0, 64) ||
+      derivedFromEmail.slice(0, 64) ||
+      "Guest User";
     const email =
       cleanEmail && cleanEmail.includes("@")
         ? cleanEmail
